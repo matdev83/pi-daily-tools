@@ -473,6 +473,128 @@ describe("ctx.cwd", () => {
 });
 
 describe("edit", () => {
+	it("keeps the public edit parameters identical to the built-in schema", () => {
+		const edit = tools.get("edit")! as any;
+		assert.deepEqual(Object.keys(edit.parameters.properties), ["path", "edits"]);
+		assert.deepEqual(Object.keys(edit.parameters.properties.edits.items.properties), ["oldText", "newText"]);
+	});
+
+	it("applies tab-indented edits quoted with spaces via the indent fallback", async () => {
+		const file = join(workdir, "go-like.txt");
+		writeFileSync(file, "package x\n\nfunc f() {\n\tif ok {\n\t\treturn 1\n\t}\n}\n");
+		const edit = tools.get("edit")!;
+		const result = await edit.execute(
+			"e-indent",
+			{ path: file, edits: [{ oldText: "if ok {\n  return 1\n}", newText: "if ok {\n  return 2\n}" }] },
+			undefined,
+			undefined,
+			ctx(),
+		);
+		const text = result.content[0].text as string;
+		assert.match(text, /matched after ignoring/);
+		assert.equal(readFileSync(file, "utf8"), "package x\n\nfunc f() {\n\tif ok {\n\t\treturn 2\n\t}\n}\n");
+	});
+
+	it("applies edits differing only in internal whitespace via the whitespace fallback", async () => {
+		const file = join(workdir, "spacing.txt");
+		writeFileSync(file, "a  =  1\nb=2\n");
+		const edit = tools.get("edit")!;
+		const result = await edit.execute(
+			"e-ws",
+			{ path: file, edits: [{ oldText: "a = 1\nb = 2", newText: "a = 10\nb = 20" }] },
+			undefined,
+			undefined,
+			ctx(),
+		);
+		assert.match(result.content[0].text, /matched after ignoring/);
+		assert.equal(readFileSync(file, "utf8"), "a = 10\nb = 20\n");
+	});
+
+	it("enriches duplicate errors with occurrence lines and applies nothing", async () => {
+		const file = join(workdir, "dup.txt");
+		writeFileSync(file, "same\nmiddle\nsame\n");
+		const edit = tools.get("edit")!;
+		await assert.rejects(
+			edit.execute("e-dup", { path: file, edits: [{ oldText: "same", newText: "other" }] }, undefined, undefined, ctx()),
+			(error: unknown) => {
+				assert.ok(error instanceof Error);
+				assert.match(error.message, /Occurrences at lines: 1, 3/);
+				return true;
+			},
+		);
+		assert.equal(readFileSync(file, "utf8"), "same\nmiddle\nsame\n");
+	});
+
+	it("enriches not-found errors with the closest actual lines", async () => {
+		const file = join(workdir, "hint.txt");
+		writeFileSync(file, "package foo\n\nfunc handler() {\n\tstart := time.Now()\n\trun(ctx, start)\n\tfinish(start)\n}\n");
+		const edit = tools.get("edit")!;
+		await assert.rejects(
+			edit.execute(
+				"e-hint",
+				{
+					path: file,
+					edits: [
+						{
+							oldText: "func handler() {\nstart := time.Now()\nrun(ctx, start)\nmissingLine()",
+							newText: "func handler() {\nstart := time.Now()\nrun(ctx, start)\nextra()",
+						},
+					],
+				},
+				undefined,
+				undefined,
+				ctx(),
+			),
+			(error: unknown) => {
+				assert.ok(error instanceof Error);
+				assert.match(error.message, /closest lines/i);
+				assert.match(error.message, /3: func handler/);
+				return true;
+			},
+		);
+	});
+
+	it("applies no edits when one edit in a batch cannot be located", async () => {
+		const file = join(workdir, "atomic.txt");
+		writeFileSync(file, "alpha\nbeta\n");
+		const edit = tools.get("edit")!;
+		await assert.rejects(
+			edit.execute(
+				"e-atomic",
+				{
+					path: file,
+					edits: [
+						{ oldText: "alpha", newText: "ALPHA" },
+						{ oldText: "not present anywhere", newText: "x" },
+					],
+				},
+				undefined,
+				undefined,
+				ctx(),
+			),
+			(error: unknown) => {
+				assert.ok(error instanceof Error);
+				assert.match(error.message, /Could not find/);
+				return true;
+			},
+		);
+		assert.equal(readFileSync(file, "utf8"), "alpha\nbeta\n");
+	});
+
+	it("preserves CRLF endings when applying a fallback edit", async () => {
+		const file = join(workdir, "crlf.txt");
+		writeFileSync(file, "a = 1\r\nb = 2\r\n");
+		const edit = tools.get("edit")!;
+		await edit.execute(
+			"e-crlf",
+			{ path: file, edits: [{ oldText: "a = 1\nb=2", newText: "a = 10\nb = 20" }] },
+			undefined,
+			undefined,
+			ctx(),
+		);
+		assert.equal(readFileSync(file, "utf8"), "a = 10\r\nb = 20\r\n");
+	});
+
 	it("caps the returned diff while preserving full details.diff", async () => {
 		const file = join(workdir, "big.txt");
 		const oldLines = Array.from({ length: 200 }, (_, i) => `line-${i} some content here to pad the diff`);

@@ -13,6 +13,12 @@
   auto-cleaned.
 - Shell-quoted paths in truncation hints; Pi ≥1.10.0 declared as a peer
   dependency.
+- Edit fallback beyond Pi's built-in fuzzy matching: uniquely matching
+  blocks that differ only in leading whitespace (tabs↔spaces/dropped
+  indent, `newText` re-indented by the same mapping) or internal
+  whitespace are applied via a synthesized exact match; duplicates and
+  misses return occurrence lines / closest-line hints. Tool parameters
+  and result shapes unchanged.
 - Codemode scripts: undeclared shell variables (e.g. `${PIPESTATUS[0]}`)
   inside `tools.bash`/`tools.powershell` template literals are escaped in
   flight via a `tool_call` handler, instead of failing with `ReferenceError`

@@ -11,8 +11,9 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import {
 	createBashToolDefinition,
 	createEditToolDefinition,
@@ -26,10 +27,19 @@ import {
 	type ReadToolInput,
 	type TruncationResult,
 	type WriteToolInput,
+	withFileMutationQueue,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { aliasArgs, requireArgs } from "./arguments.ts";
 import { fixCodemodeScript } from "./codemode-fix.ts";
+import {
+	buildMissHint,
+	locateEdits,
+	normalizeToLf,
+	occurrenceLines,
+	stripBomText,
+	type LocateEditsResult,
+} from "./edit-fallback.ts";
 import {
 	collapseCarriageReturns,
 	countLines,
@@ -648,10 +658,11 @@ function createDailyEditTool(cwd: string) {
 	return {
 		...base,
 		description:
-			`${base.description} Returns the line-numbered diff of the changed lines so the edit can be verified without re-reading the file.`,
+			`${base.description} Returns the line-numbered diff of the changed lines so the edit can be verified without re-reading the file. If the exact text is not found, a uniquely matching block that differs only in leading or internal whitespace is located automatically; ambiguous or missing text fails with the closest matching lines.`,
 		promptGuidelines: [
 			...(base.promptGuidelines ?? []),
 			"Inspect the diff returned by edit instead of re-reading the file to verify an edit.",
+			"If edit cannot find the text, use the closest lines shown in the edit error to correct edits[].oldText instead of re-reading the whole file.",
 		],
 		prepareArguments(args: unknown) {
 			let out = aliasArgs(args, PATH_ALIASES);
@@ -707,7 +718,85 @@ function createDailyEditTool(cwd: string) {
 			onUpdate: Parameters<typeof base.execute>[3],
 			ctx: Parameters<typeof base.execute>[4],
 		) {
-			const result = await base.execute(toolCallId, params, signal, onUpdate, ctx);
+			const enrichError = (error: Error, contentLf: string, located: LocateEditsResult): Error => {
+				if (located.kind === "ready") return error;
+				const parts = [error.message];
+				if (located.kind === "ambiguous") {
+					parts.push(
+						`Occurrences at lines: ${located.occurrenceLines.join(", ")}. Add more surrounding context to make this edit unique.`,
+					);
+				} else {
+					const failed = params.edits?.[located.editIndex];
+					const hint = failed
+						? buildMissHint(contentLf, normalizeToLf(failed.oldText), normalizeToLf(failed.newText))
+						: undefined;
+					if (hint) parts.push(hint);
+				}
+				return new Error(parts.join("\n\n"));
+			};
+
+			let result: Awaited<ReturnType<typeof base.execute>>;
+			let matchedNote = "";
+			try {
+				result = await base.execute(toolCallId, params, signal, onUpdate, ctx);
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				const isNotFound = /Could not find (?:the exact text|edits\[\d+\]) in /.test(message);
+				const isDuplicate = /Found \d+ occurrences of/.test(message);
+				if ((!isNotFound && !isDuplicate) || signal?.aborted) throw error;
+
+				const absPath = resolvePath(ctx?.cwd || cwd, params.path.replace(/^@/, ""));
+				let contentLf: string;
+				try {
+					const raw = await withFileMutationQueue(absPath, () => readFile(absPath, "utf8"));
+					contentLf = normalizeToLf(stripBomText(raw));
+				} catch {
+					throw error;
+				}
+
+				const located = locateEdits(contentLf, params.edits ?? []);
+				if (isDuplicate) {
+					const lines =
+						located.kind === "ambiguous"
+							? located.occurrenceLines
+							: occurrenceLines(contentLf, normalizeToLf(params.edits?.[0]?.oldText ?? ""));
+					throw new Error(
+						lines.length > 0
+							? `${message}\nOccurrences at lines: ${lines.join(", ")}. Add more surrounding context to make the text unique.`
+							: message,
+					);
+				}
+				if (located.kind !== "ready") {
+					throw enrichError(error instanceof Error ? error : new Error(message), contentLf, located);
+				}
+
+				try {
+					result = await base.execute(
+						toolCallId,
+						{
+							path: params.path,
+							edits: located.edits.map((e) => ({ oldText: e.oldText, newText: e.newText })),
+						},
+						signal,
+						onUpdate,
+						ctx,
+					);
+				} catch (retryError) {
+					throw enrichError(
+						retryError instanceof Error ? retryError : new Error(String(retryError)),
+						contentLf,
+						located,
+					);
+				}
+				const labels = [
+					...new Set(
+						located.edits
+							.filter((e) => e.tier === "indent" || e.tier === "whitespace")
+							.map((e) => (e.tier === "indent" ? "leading-whitespace differences" : "whitespace differences")),
+					),
+				];
+				if (labels.length > 0) matchedNote = `(matched after ignoring ${labels.join(" and ")})`;
+			}
 			if (result.isError) return result;
 			const details = result.details as { diff?: string } | undefined;
 			const diff = details?.diff ?? "";
@@ -717,7 +806,8 @@ function createDailyEditTool(cwd: string) {
 				originalBlock?.type === "text"
 					? originalBlock.text
 					: `Edited ${params.path} (${count} replacement${count === 1 ? "" : "s"}).`;
-			const text = diff ? `${original}\nChanged lines (- old, + new):\n${capDiff(diff, EDIT_DIFF_CHARS)}` : original;
+			let text = diff ? `${original}\nChanged lines (- old, + new):\n${capDiff(diff, EDIT_DIFF_CHARS)}` : original;
+			if (matchedNote) text += `\n${matchedNote}`;
 			return {
 				...result,
 				content: [{ type: "text" as const, text }],
