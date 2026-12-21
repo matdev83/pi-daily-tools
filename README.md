@@ -11,6 +11,26 @@ injection, process-group cleanup, TUI rendering, and `structuredContent` all
 stay Pi's. It never touches `before_agent_start` or the system prompt, so
 Skills, `AGENTS.md`, custom tools, and MCP tools are unaffected.
 
+## Failure modes addressed
+
+Two recurring agent failure classes are absorbed in flight, without changing
+any tool's public parameters:
+
+- **Edit text not found verbatim.** Models frequently quote `oldText` with
+  different leading whitespace (spaces where the file uses tabs, dropped
+  indentation) or different internal spacing, and stock `edit` fails with
+  `Could not find the exact text…`. The wrapper locates uniquely matching
+  blocks that differ only in leading/internal whitespace and applies them via
+  a synthesized exact match re-delegated to Pi; ambiguous or missing text
+  returns occurrence lines and closest-line hints instead of a bare error.
+- **Codemode template-literal interpolation of shell variables.** In
+  codemode scripts, `` `${PIPESTATUS[0]}` `` inside a `tools.bash` template
+  literal is interpolated by JavaScript before bash runs and dies with
+  `ReferenceError: PIPESTATUS is not defined` — the bash call never happens.
+  The wrapper rewrites such scripts in flight (see the Codemode note under
+  Configuration), so bash receives the literal expansion and the script
+  completes in the same round trip.
+
 ## What it changes (against Pi 1.10.0 built-ins)
 
 | Tool  | Stock Pi behaviour | With pi-daily-tools |
