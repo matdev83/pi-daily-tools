@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+reviews:
+  profile: chill
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - "^main$"
+  path_instructions:
+    - path: "extensions/**"
+      instructions: |
+        - This Pi extension wraps Pi's built-in tool definitions (createBashToolDefinition, createReadToolDefinition, createEditToolDefinition, createWriteToolDefinition) and reshapes their results. Flag anything that changes built-in result shapes: BashToolDetails, EditToolDetails, ReadToolDetails, or structuredContent/outputSchema payloads.
+        - Do not reimplement process spawning, shell resolution, or session-environment injection; execution stays with Pi's built-ins.
+        - Watch for shell-quoting, path handling, and temp-file permission issues (spill files must stay private: 0600, exclusive creation).
+    - path: "test/**"
+      instructions: |
+        - Ensure both success and error paths are covered (non-zero exits, timeouts, truncation boundaries, structuredContent consistency between content/details/script payloads).
+    - path: ".github/**"
+      instructions: |
+        - Keep workflow and automation permissions minimal (read-only tokens by default); flag any permission escalation or unpinned third-party actions.
+chat:
+  auto_reply: true

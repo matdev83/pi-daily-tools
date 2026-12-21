@@ -106,6 +106,18 @@ please don't expect a guaranteed review timeline.
 Please report vulnerabilities privately via GitHub's "Report a vulnerability"
 button (Security → Advisories) rather than opening a public issue.
 
+## Automation
+
+- **Dependabot**: weekly, grouped minor/patch updates for development
+  dependencies (`.github/dependabot.yml`), plus security-update PRs.
+- **CodeQL code scanning**: GitHub-managed default setup (no workflow file
+  to maintain), on the TypeScript sources.
+- **Secret scanning** with push protection on all public pushes.
+- **CodeRabbit**: automatic reviews on pull requests into `main`, tuned by
+  [`.coderabbit.yaml`](.coderabbit.yaml) (install the CodeRabbit GitHub App
+  on this repository to activate). Alternatively, comment `@coderabbitai review`
+  on any PR.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
