@@ -60,6 +60,13 @@ text. Like stock Pi, that payload carries the full `
 ~1 MiB (head+tail with a spill path beyond it), even when the model-facing
 text was truncated to 12,000 chars; `content`/`details` remain the shaped
 layer. The fields within each layer (`truncated`, paths, errors) always agree.
+In-flight codemode repair: a `tool_call` handler rewrites codemode scripts
+before execution, escaping undeclared shell variables (e.g.
+`${PIPESTATUS[0]}`) inside `tools.bash`/`tools.powershell` template literals
+so bash receives them literally instead of the script dying with
+`ReferenceError` in the sandbox (`process.env.X`/`process.cwd()` are rewritten
+to `${X}`/`${PWD}` likewise). Declared variables and sandbox globals are
+left untouched.
 
 ## Install
 

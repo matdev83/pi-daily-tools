@@ -24,6 +24,7 @@ interface CapturedTool {
 }
 
 let tools = new Map<string, CapturedTool>();
+let toolCallHandler: ((event: any, ctx: any) => any) | undefined;
 let workdir = "";
 
 function ctx() {
@@ -45,6 +46,9 @@ before(() => {
 		registerTool: (tool: CapturedTool) => {
 			captured.push(tool);
 		},
+		on: (event: string, handler: (event: any, ctx: any) => any) => {
+			if (event === "tool_call") toolCallHandler = handler;
+		},
 	};
 	dailyTools(fakePi as any);
 	tools = new Map(captured.map((tool) => [tool.name, tool]));
@@ -65,6 +69,32 @@ describe("registration", () => {
 			assert.equal(typeof snippet, "string", `${name} promptSnippet`);
 			assert.ok((snippet as string).length > 0);
 		}
+	});
+});
+
+describe("codemode tool_call interception", () => {
+	it("escapes undeclared shell variables in codemode bash templates in flight", () => {
+		assert.equal(typeof toolCallHandler, "function");
+		const event = {
+			toolName: "codemode",
+			toolCallId: "cm1",
+			input: {
+				code: 'const wt = "/tmp/wt"; await tools.bash({command: `cd ${wt} && git commit | tail -n 5; echo "exit:${PIPESTATUS[0]}"`});',
+			},
+		};
+		toolCallHandler!(event, ctx());
+		assert.ok(event.input.code.includes("cd ${wt}"), event.input.code);
+		assert.ok(event.input.code.includes("\\${PIPESTATUS[0]}"), event.input.code);
+	});
+
+	it("ignores non-codemode tool calls and codemode inputs without a code string", () => {
+		const other = { toolName: "bash", toolCallId: "x", input: { command: "echo ${PIPESTATUS}" } };
+		toolCallHandler!(other, ctx());
+		assert.equal(other.input.command, "echo ${PIPESTATUS}");
+
+		const noCode = { toolName: "codemode", toolCallId: "y", input: {} as Record<string, unknown> };
+		toolCallHandler!(noCode, ctx());
+		assert.deepEqual(noCode.input, {});
 	});
 });
 

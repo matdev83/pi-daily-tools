@@ -29,6 +29,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { aliasArgs, requireArgs } from "./arguments.ts";
+import { fixCodemodeScript } from "./codemode-fix.ts";
 import {
 	collapseCarriageReturns,
 	countLines,
@@ -381,6 +382,7 @@ function createDailyBashTool(cwd: string) {
 			...(base.promptGuidelines ?? []),
 			`Use bash with a larger timeout (seconds) for long builds or test suites; bash defaults to a ${DEFAULT_TIMEOUT_S}s timeout.`,
 			"When bash output is truncated, search the saved full-output file named in the bash result with grep -n or sed -n instead of re-running the command.",
+			"In codemode scripts, ${...} inside a bash template literal is interpolated by JavaScript before bash runs: escape shell variables as \\${...} (for example \\${PIPESTATUS[0]}) or use plain string concatenation; JavaScript has no PIPESTATUS or process global.",
 		],
 		prepareArguments(args: unknown) {
 			const aliased = aliasArgs(args, {
@@ -771,6 +773,20 @@ function createDailyWriteTool(cwd: string) {
 
 export default function dailyTools(pi: ExtensionAPI) {
 	const cwd = process.cwd();
+
+	// Codemode scripts are JavaScript: a bash variable like ${PIPESTATUS[0]}
+	// inside a tools.bash template literal is interpolated (and throws
+	// ReferenceError) before bash ever sees it. Escape interpolations whose
+	// root identifier the script never declares, so bash receives them
+	// literally instead of the script dying in the sandbox.
+	pi.on("tool_call", (event) => {
+		if (event.toolName !== "codemode") return;
+		const input = event.input as { code?: unknown };
+		if (typeof input?.code !== "string") return;
+		const fixed = fixCodemodeScript(input.code);
+		if (fixed !== input.code) input.code = fixed;
+	});
+
 	pi.registerTool(createDailyBashTool(cwd));
 	pi.registerTool(createDailyReadTool(cwd));
 	pi.registerTool(createDailyEditTool(cwd));

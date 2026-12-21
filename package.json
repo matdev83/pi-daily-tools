@@ -18,7 +18,7 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/output.test.ts test/arguments.test.ts test/smoke.test.ts"
+    "test": "node --test test/output.test.ts test/arguments.test.ts test/codemode-fix.test.ts test/smoke.test.ts"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=1.10.0",

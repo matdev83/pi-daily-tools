@@ -13,6 +13,10 @@
   auto-cleaned.
 - Shell-quoted paths in truncation hints; Pi ≥1.10.0 declared as a peer
   dependency.
+- Codemode scripts: undeclared shell variables (e.g. `${PIPESTATUS[0]}`)
+  inside `tools.bash`/`tools.powershell` template literals are escaped in
+  flight via a `tool_call` handler, instead of failing with `ReferenceError`
+  before bash runs; `process.env.X`/`process.cwd()` become `${X}`/`${PWD}`.
 
 ## [0.1.0]
 
