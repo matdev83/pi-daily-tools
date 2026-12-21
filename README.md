@@ -114,9 +114,11 @@ button (Security → Advisories) rather than opening a public issue.
   to maintain), on the TypeScript sources.
 - **Secret scanning** with push protection on all public pushes.
 - **CodeRabbit**: automatic reviews on pull requests into `main`, tuned by
-  [`.coderabbit.yaml`](.coderabbit.yaml) (install the CodeRabbit GitHub App
-  on this repository to activate). Alternatively, comment `@coderabbitai review`
-  on any PR.
+  [`.coderabbit.yaml`](.coderabbit.yaml). Free for public repositories:
+  install the CodeRabbit GitHub App on this repository via
+  [app.coderabbit.ai/settings/repositories](https://app.coderabbit.ai/settings/repositories)
+  to activate (subject to free-plan review rate limits). Alternatively,
+  comment `@coderabbitai review` on any PR.
 
 ## License
 
