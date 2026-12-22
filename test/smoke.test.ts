@@ -25,6 +25,7 @@ interface CapturedTool {
 
 let tools = new Map<string, CapturedTool>();
 let toolCallHandler: ((event: any, ctx: any) => any) | undefined;
+let toolResultHandler: ((event: any, ctx: any) => any) | undefined;
 let workdir = "";
 
 function ctx() {
@@ -48,6 +49,7 @@ before(() => {
 		},
 		on: (event: string, handler: (event: any, ctx: any) => any) => {
 			if (event === "tool_call") toolCallHandler = handler;
+			if (event === "tool_result") toolResultHandler = handler;
 		},
 	};
 	dailyTools(fakePi as any);
@@ -95,6 +97,32 @@ describe("codemode tool_call interception", () => {
 		const noCode = { toolName: "codemode", toolCallId: "y", input: {} as Record<string, unknown> };
 		toolCallHandler!(noCode, ctx());
 		assert.deepEqual(noCode.input, {});
+	});
+});
+
+describe("codegraph lifecycle guard via handlers", () => {
+	it("skips repeated codegraph status for the same cwd in flight", () => {
+		const event = { toolName: "bash", toolCallId: "cg1", input: { command: "codegraph status" } };
+		const eventCtx = { ...ctx(), cwd: "/tmp/cg-guard-cwd" };
+		toolCallHandler!(event, eventCtx);
+		assert.equal(event.input.command, "codegraph status");
+		toolCallHandler!(event, eventCtx);
+		assert.match(event.input.command, /already checked this session/);
+	});
+
+	it("appends a one-time MCP tip to the first CLI explore result per cwd", () => {
+		assert.equal(typeof toolResultHandler, "function");
+		const eventCtx = { ...ctx(), cwd: "/tmp/cg-tip-cwd" };
+		const event = {
+			toolName: "bash",
+			toolCallId: "cg2",
+			input: { command: "codegraph explore Foo" },
+			content: [{ type: "text", text: "out" }],
+			isError: false,
+		};
+		const patch = toolResultHandler!(event, eventCtx);
+		assert.ok(patch?.content?.some((b: any) => b.type === "text" && /codegraph_explore/.test(b.text)), JSON.stringify(patch));
+		assert.equal(toolResultHandler!(event, eventCtx), undefined);
 	});
 });
 
