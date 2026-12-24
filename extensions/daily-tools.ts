@@ -32,7 +32,6 @@ import {
 import { Type } from "typebox";
 import { aliasArgs, requireArgs } from "./arguments.ts";
 import { fixCodemodeScript } from "./codemode-fix.ts";
-import { createCodegraphLifecycleGuard } from "./codegraph-guard.ts";
 import {
 	buildMissHint,
 	locateEdits,
@@ -870,37 +869,12 @@ export default function dailyTools(pi: ExtensionAPI) {
 	// ReferenceError) before bash ever sees it. Escape interpolations whose
 	// root identifier the script never declares, so bash receives them
 	// literally instead of the script dying in the sandbox.
-	const codegraphGuard = createCodegraphLifecycleGuard();
-	pi.on("tool_call", (event, ctx) => {
-		if (event.toolName === "codemode") {
-			const input = event.input as { code?: unknown };
-			if (typeof input?.code !== "string") return;
-			const fixed = fixCodemodeScript(input.code);
-			if (fixed !== input.code) input.code = fixed;
-			return;
-		}
-		if (event.toolName !== "bash" && event.toolName !== "powershell") return;
-		const input = event.input as { command?: unknown };
-		if (typeof input?.command !== "string") return;
-		const processed = codegraphGuard.processCommand(input.command, ctx.cwd || cwd);
-		if (processed.command !== input.command) input.command = processed.command;
-	});
-
-	pi.on("tool_result", (event, ctx) => {
-		if (event.toolName !== "bash" && event.toolName !== "powershell") return;
-		if (event.isError) return;
-		const command = (event.input as { command?: unknown })?.command;
-		if (typeof command !== "string" || !codegraphGuard.isExploreCommand(command)) return;
-		if (!codegraphGuard.shouldTipExplore(ctx.cwd || cwd)) return;
-		return {
-			content: [
-				...(event.content ?? []),
-				{
-					type: "text" as const,
-					text: "[pi-daily-tools] Tip: prefer the codegraph_explore MCP tool when available; use CLI explore only when it is not in your tool list.",
-				},
-			],
-		};
+	pi.on("tool_call", (event) => {
+		if (event.toolName !== "codemode") return;
+		const input = event.input as { code?: unknown };
+		if (typeof input?.code !== "string") return;
+		const fixed = fixCodemodeScript(input.code);
+		if (fixed !== input.code) input.code = fixed;
 	});
 
 	pi.registerTool(createDailyBashTool(cwd));

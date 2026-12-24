@@ -88,12 +88,6 @@ so bash receives them literally instead of the script dying with
 to `${X}`/`${PWD}` likewise). Declared variables and sandbox globals are
 left untouched.
 
-CodeGraph lifecycle guard: repeated `codegraph status`/`sync` invocations
-in bash/powershell calls are skipped after the first per directory per
-session (a live watcher maintains the index), and the first CLI
-`codegraph explore`-family call per directory appends a one-time tip to
-prefer the `codegraph_explore` MCP tool when available. Searches are never
-blocked.
 
 ## Install
 

@@ -19,10 +19,6 @@
   whitespace are applied via a synthesized exact match; duplicates and
   misses return occurrence lines / closest-line hints. Tool parameters
   and result shapes unchanged.
-- CodeGraph lifecycle guard: repeated `codegraph status`/`sync` bash
-  calls are skipped after the first per directory per session; first CLI
-  explore per directory gets a one-time prefer-MCP tip. Searches via CLI
-  are never blocked.
 - Codemode scripts: undeclared shell variables (e.g. `${PIPESTATUS[0]}`)
   inside `tools.bash`/`tools.powershell` template literals are escaped in
   flight via a `tool_call` handler, instead of failing with `ReferenceError`
